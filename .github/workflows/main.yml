@@ -1,0 +1,42 @@
+name: femboyzzzbot
+
+# Runtime без LLM-сессий: платформа MCode молча гасит cron-задачи, Actions — нет.
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: femboyzzzbot
+  cancel-in-progress: false
+
+jobs:
+  bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Дневной пост (идемпотентно)
+        run: python3 single_post.py --daily
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.CHAT_ID || '-1002880139208' }}
+          ALLOWED_RATINGS: "s,g,q,e"
+          ALLOW_EXPLICIT: "1"
+          P18: "0.10"
+          PIXIV_SHARE: "0.35"
+      - name: Фраза-триггер
+        run: python3 single_post.py --listen 240
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.CHAT_ID || '-1002880139208' }}
+          ALLOWED_RATINGS: "s,g,q,e"
+          ALLOW_EXPLICIT: "1"
+          P18: "0.10"
+          PIXIV_SHARE: "0.35"
