@@ -1,24 +1,41 @@
 # Femboyzzzbot - runtime
 
 Здесь рантайм бота: GitHub Actions крутит single_post.py без LLM-сессий
-(лимит агентских сессий в MCode это обойти не позволяет).
+(лимит агентских сессий MCode обойти не позволяет).
 
 * триггер-фраза ("ну пожалуйста" и т.п.) - окно прослушивания 240 с в каждом прогоне;
-* дневной пост - в 09:00 МСК (плюс догоняющий прогон в течение получаса).
+* дневной пост - в 09:00 МСК (догоняющий прогон в течение получаса);
+* без повторов: источник правды - журнал самого канала (t.me/s/...), метка дневного поста d=1.
 
-Источник правды - публичный gist Bababoyzek/ec871a82198cee1a76bb5c7757611aa4
-(файл femboyzzzbot.py); приватная копия - Bababoyzek/femboyzzzbot.
+Код: single_post.py (sha256 ac7a655b...), источник правды - публичный gist
+Bababoyzek/ec871a82198cee1a76bb5c7757611aa4 (femboyzzzbot.py), приватная копия -
+Bababoyzek/femboyzzzbot.
 
-## Настройка (2 шага, руками)
+## Что нужно сделать руками (1 шаг, ~30 секунд)
 
-1. Секрет: Settings -> Secrets and variables -> Actions -> New repository secret:
-   имя BOT_TOKEN, значение = токен бота (без пробелов и переводов строк).
-2. Workflow: Actions -> New workflow -> New workflow -> вставить YAML из файла
-   workflow.yml (он лежит в корне этого репозитория) как .github/workflows/main.yml
-   и закоммитить. Либо: открыть .github/workflows/main.yml -> кнопка правки ->
-   вставить то же содержимое -> Commit changes.
+Workflow лежит в корне репозитория: **workflow.yml**. Его нужно положить в
+**.github/workflows/main.yml** - каталог `.github/workflows/` закрыт для
+GitHub-App, которым я работаю (403 Resource not accessible by integration),
+поэтому это единственное действие, которое нельзя сделать автоматически.
 
-Про запуск: крон GitHub бывает забит (в этом репо он сработал один раз за сутки),
-поэтому workflow вызывает сам себя: последний шаг делает workflow_dispatch через
-GITHUB_TOKEN с правом actions: write. То есть цепочка не зависит от крона.
-Для старта можно один раз нажать Actions -> Run workflow -> Run workflow.
+1. Открыть raw-файл и скопировать всё:
+   https://raw.githubusercontent.com/Bababoyzek/femboyzzzbot-runtime/main/workflow.yml
+2. Открыть страницу правки файла:
+   https://github.com/Bababoyzek/femboyzzzbot-runtime/edit/main/.github/workflows/main.yml
+3. Выделить всё (Ctrl+A), вставить скопированное (Ctrl+V), прокрутить вниз,
+   нажать **Commit changes**.
+
+Коммит сам запустит первый прогон: в workflow есть триггер `on: push` по ветке main.
+
+Секрет репозитория уже настроен: Settings -> Secrets and variables -> Actions ->
+BOT_TOKEN (токен бота). CHAT_ID необязателен - по умолчанию -1002880139208.
+
+## Как работает цепочка
+
+Крон GitHub в этом репо забит (сработал 1 раз за сутки), поэтому workflow не
+зависит от него: последний шаг вызывает сам себя через workflow_dispatch и
+GITHUB_TOKEN с правом `actions: write`. Прогоны идут непрерывной цепочкой,
+каждый - с окном прослушивания 240 с. Схема `schedule` оставлена как
+страховка (раз в 6 часов), `on: push` - как запасной старт.
+
+Проверка: Actions -> femboyzzzbot -> Runs. В логах видно "dispatch: 204".
