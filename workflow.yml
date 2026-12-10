@@ -1,14 +1,17 @@
 name: femboyzzzbot
 
 # Runtime бота без LLM-сессий.
-# Триггер-фраза ловится каждый прогон (окно прослушивания 240 с), дневной пост - 09:00 МСК.
-# Крон GitHub бывает забит (в этом репо он сработал один раз за сутки), поэтому
-# последний шаг вызывает следующий прогон сам: workflow_dispatch + GITHUB_TOKEN
-# (GitHub разрешает workflow_dispatch даже от GITHUB_TOKEN - рекурсия этим не считается).
+# Триггер-фраза ловится в каждом прогоне (окно прослушивания 240 с), дневной пост - 09:00 МСК.
+# Крон GitHub бывает забит (в этом репо он сработал один раз за сутки), поэтому workflow
+# вызывает сам себя: workflow_dispatch + GITHUB_TOKEN (actions: write).
+# on: push - страховка: любой коммит в main запускает прогон, если цепочка оборвалась.
 on:
   schedule:
     - cron: "*/6 * * * *"
   workflow_dispatch:
+  push:
+    branches:
+      - main
 
 permissions:
   contents: read
