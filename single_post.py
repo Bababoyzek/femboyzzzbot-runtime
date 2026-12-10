@@ -34,7 +34,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
-SCRIPT_VERSION = "2026-12-10-r11"  # маркер: видно в логе, что загружена свежая версия
+SCRIPT_VERSION = "2026-12-10-r12"  # маркер: видно в логе, что загружена свежая версия
 UA = {"User-Agent": "femboyzzzbot/1.0 (telegram anime art poster)"}
 API = "https://api.telegram.org"
 
@@ -924,6 +924,7 @@ def post_art(token: str, chat_id, allowed: set[str], allow_explicit: bool,
     path = size = url = None
     result = None
     errors: list[str] = []
+    _slot_checked = False
     for _ in range(8):
         post = pick_post(allowed, allow_explicit)
         md5 = file_md5(post)
@@ -965,6 +966,21 @@ def post_art(token: str, chat_id, allowed: set[str], allow_explicit: bool,
                 pass
             return (f"dry-run: post={post['source']}:{post['id']} rating={post['rating']} "
                     f"artist={artist or '-'} bytes={size} url={url}\n{caption}")
+        if daily and not force and not _slot_checked:
+            # Гонка дневного слота: дневная задача и сторож могут стартовать в одну
+            # минуту, оба видят «сегодня ещё не постили» — и публикуют одно и то же
+            # (так 10.12 дневной пост ушёл дважды). Перед самой отправкой ждём
+            # немного и перепроверяем журнал канала.
+            _slot_checked = True
+            time.sleep(random.uniform(5.0, 40.0))
+            try:
+                again = channel_history(token, chat_id)
+                st2 = history_state(again)
+                needed2, why2 = daily_needed(again, st2, msk_now())
+                if not needed2:
+                    return f"skip: {why2}"
+            except Exception as e:  # noqa: BLE001
+                print(f"slot recheck failed: {e}", file=sys.stderr)
         try:
             result = send_photo(token, chat_id, path, caption)
         except RuntimeError as e:
