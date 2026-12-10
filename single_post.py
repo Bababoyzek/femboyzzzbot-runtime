@@ -34,7 +34,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
-SCRIPT_VERSION = "2026-12-09-r9"   # маркер: видно в логе, что загружена свежая версия
+SCRIPT_VERSION = "2026-12-10-r11"  # маркер: видно в логе, что загружена свежая версия
 UA = {"User-Agent": "femboyzzzbot/1.0 (telegram anime art poster)"}
 API = "https://api.telegram.org"
 
@@ -1071,8 +1071,11 @@ def main() -> int:
                     help="постить даже если дневной пост за день уже был")
     args = ap.parse_args()
 
-    token = os.getenv("BOT_TOKEN", "").strip()
-    chat_id = os.getenv("CHAT_ID", "").strip() or None
+    # Токен/CHAT_ID могут прийти с мусором (пробел, перевод строки) — из GitHub
+    # Secret, например. Любой такой символ ломает URL Telegram, поэтому вычищаем
+    # все пробельные символы целиком, а не только по краям.
+    token = re.sub(r"\s+", "", os.getenv("BOT_TOKEN", ""))
+    chat_id = re.sub(r"\s+", "", os.getenv("CHAT_ID", "")) or None
     allowed = {r.strip().lower() for r in os.getenv("ALLOWED_RATINGS", "s,g,q,e").split(",") if r.strip()}
     allow_explicit = os.getenv("ALLOW_EXPLICIT", "1") not in ("0", "false", "no")
     if not token:
@@ -1094,6 +1097,15 @@ def main() -> int:
             print(f"journal: {len(state['keys'])} published ids, "
                   f"{len(state['art_ids'])} art posts")
             print("daily: needed" if needed else f"daily: not needed ({why})")
+            return 0
+        if args.daily:
+            # В workflow за этим шагом идёт шаг с фразой-триггером. Сбой дневного
+            # поста не должен валить всю job, поэтому печатаем ошибку и выходим с 0.
+            try:
+                print(post_art(token, chat_id, allowed, allow_explicit,
+                               daily=True, force=args.force))
+            except Exception as e:  # noqa: BLE001
+                print(f"error: {e}")
             return 0
         print(post_art(token, chat_id, allowed, allow_explicit,
                        dry_run=args.dry_run, daily=args.daily, force=args.force))
