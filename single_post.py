@@ -34,7 +34,22 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
-SCRIPT_VERSION = "2026-12-10-r12"  # маркер: видно в логе, что загружена свежая версия
+SCRIPT_VERSION = "2026-12-10-r13"  # маркер: видно в логе, что загружена свежая версия
+TOKEN_RE = re.compile(r"^[0-9]+:[A-Za-z0-9_-]{20,}$")
+
+
+def _clean_secret(raw: str) -> str:
+    """Приводит значение секрета к виду, который понимает Telegram.
+
+    В GitHub Secret при вставке часто попадают пробелы, перевод строки или
+    даже имя переменной целиком ("BOT_TOKEN=123:ABC"). Такой мусор Telegram
+    не узнаёт и отвечает 404, поэтому вычищаем все пробельные символы и
+    отрезаем всё до последнего знака '=' (в самом токене '=' не бывает).
+    """
+    val = re.sub(r"\s+", "", raw or "")
+    if "=" in val:
+        val = val.rsplit("=", 1)[-1]
+    return val
 UA = {"User-Agent": "femboyzzzbot/1.0 (telegram anime art poster)"}
 API = "https://api.telegram.org"
 
@@ -1087,15 +1102,19 @@ def main() -> int:
                     help="постить даже если дневной пост за день уже был")
     args = ap.parse_args()
 
-    # Токен/CHAT_ID могут прийти с мусором (пробел, перевод строки) — из GitHub
-    # Secret, например. Любой такой символ ломает URL Telegram, поэтому вычищаем
-    # все пробельные символы целиком, а не только по краям.
-    token = re.sub(r"\s+", "", os.getenv("BOT_TOKEN", ""))
-    chat_id = re.sub(r"\s+", "", os.getenv("CHAT_ID", "")) or None
+    # Токен/CHAT_ID могут прийти с мусором (пробел, перевод строки, имя
+    # переменной) — из GitHub Secret, например. Любой такой символ ломает URL
+    # Telegram, поэтому чистим значение целиком (см. _clean_secret).
+    token = _clean_secret(os.getenv("BOT_TOKEN", ""))
+    chat_id = _clean_secret(os.getenv("CHAT_ID", "")) or None
     allowed = {r.strip().lower() for r in os.getenv("ALLOWED_RATINGS", "s,g,q,e").split(",") if r.strip()}
     allow_explicit = os.getenv("ALLOW_EXPLICIT", "1") not in ("0", "false", "no")
     if not token:
         print("BOT_TOKEN is not set", file=sys.stderr)
+        return 1
+    if not TOKEN_RE.match(token):
+        print("BOT_TOKEN looks malformed (expected '123456789:AAH-...'); "
+              "check the value of the repository secret BOT_TOKEN", file=sys.stderr)
         return 1
     print(f"script version: {SCRIPT_VERSION}", file=sys.stderr)
 
