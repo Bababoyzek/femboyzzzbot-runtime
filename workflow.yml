@@ -1,6 +1,7 @@
 name: femboyzzzbot
 
-# Runtime без LLM-сессий: платформа MCode молча гасит cron-задачи, Actions — нет.
+# Runtime бота без LLM-сессий: платформа MCode молча гасит cron-задачи, Actions - нет.
+# Триггер-фраза ловится каждые 5 минут (окно прослушивания 240 с), дневной пост - 09:00 МСК.
 on:
   schedule:
     - cron: "*/5 * * * *"
@@ -16,13 +17,14 @@ concurrency:
 jobs:
   bot:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Дневной пост (идемпотентно)
+      - name: Дневной пост (идемпотентно; сбой не должен валить шаг с триггером)
+        continue-on-error: true
         run: python3 single_post.py --daily
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
