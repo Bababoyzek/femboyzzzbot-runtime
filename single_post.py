@@ -34,22 +34,47 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
-SCRIPT_VERSION = "2026-12-10-r13"  # маркер: видно в логе, что загружена свежая версия
+SCRIPT_VERSION = "2026-12-11-r14"  # маркер: видно в логе, что загружена свежая версия
 TOKEN_RE = re.compile(r"^[0-9]+:[A-Za-z0-9_-]{20,}$")
+INVISIBLE = re.compile(r"[\s\u00a0\u200b-\u200f\u2060\ufeff]+")
 
 
 def _clean_secret(raw: str) -> str:
     """Приводит значение секрета к виду, который понимает Telegram.
 
-    В GitHub Secret при вставке часто попадают пробелы, перевод строки или
-    даже имя переменной целиком ("BOT_TOKEN=123:ABC"). Такой мусор Telegram
-    не узнаёт и отвечает 404, поэтому вычищаем все пробельные символы и
-    отрезаем всё до последнего знака '=' (в самом токене '=' не бывает).
+    В GitHub Secret при вставке часто попадают пробелы, перевод строки,
+    невидимые символы (zero-width space) или даже имя переменной целиком
+    ("BOT_TOKEN=123:ABC"). Такой мусор Telegram не узнаёт и отвечает 404,
+    поэтому вычищаем всё лишнее и отрезаем хвост после последнего '='
+    (в самом токене '=' не бывает).
     """
-    val = re.sub(r"\s+", "", raw or "")
+    val = INVISIBLE.sub("", raw or "")
     if "=" in val:
         val = val.rsplit("=", 1)[-1]
     return val
+
+
+def _token_diag(token: str) -> None:
+    """Диагностика битого секрета — без вывода самого токена."""
+    weird = sorted({f"U+{ord(c):04X}" for c in token
+                    if not (c.isalnum() or c in "_-:")})
+    print(f"BOT_TOKEN diag: len={len(token)} starts_with={token[:5]!r} "
+          f"has_colon={':' in token} unusual_chars={weird}", file=sys.stderr)
+
+
+def _brake(reason: str) -> None:
+    """Останавливает цепочку Actions, если секрет битый.
+
+    Последний шаг workflow вызывает сам себя в конце КАЖДОГО прогона, поэтому
+    при мгновенном падении шагов получается бесконечный цикл (тысячи прогонов
+    в сутки). Спим дольше таймаута job'а (15 минут) — тогда job будет убит
+    по таймауту, шаг «запустить следующий прогон» не выполнится, и цепочка
+    встанет до починки секрета.
+    """
+    if os.getenv("GITHUB_ACTIONS") != "true":
+        return
+    print(f"braking the chain: {reason} (sleep 1200s > job timeout)", file=sys.stderr)
+    time.sleep(1200)
 UA = {"User-Agent": "femboyzzzbot/1.0 (telegram anime art poster)"}
 API = "https://api.telegram.org"
 
@@ -1111,10 +1136,13 @@ def main() -> int:
     allow_explicit = os.getenv("ALLOW_EXPLICIT", "1") not in ("0", "false", "no")
     if not token:
         print("BOT_TOKEN is not set", file=sys.stderr)
+        _brake("BOT_TOKEN is empty")
         return 1
     if not TOKEN_RE.match(token):
         print("BOT_TOKEN looks malformed (expected '123456789:AAH-...'); "
               "check the value of the repository secret BOT_TOKEN", file=sys.stderr)
+        _token_diag(token)
+        _brake("BOT_TOKEN is malformed")
         return 1
     print(f"script version: {SCRIPT_VERSION}", file=sys.stderr)
 
