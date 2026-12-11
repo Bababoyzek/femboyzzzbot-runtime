@@ -34,12 +34,13 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
-SCRIPT_VERSION = "2026-12-11-r15"  # маркер: видно в логе, что загружена свежая версия
+SCRIPT_VERSION = "2026-12-11-r16"  # маркер: видно в логе, что загружена свежая версия
 TOKEN_RE = re.compile(r"^[0-9]+:[A-Za-z0-9_-]{20,}$")
+TOKEN_IN_TEXT = re.compile(r"[0-9]{5,}:[A-Za-z0-9_-]{20,}")
 INVISIBLE = re.compile(r"[\s\u00a0\u200b-\u200f\u2060\ufeff]+")
 
 
-def _clean_secret(raw: str) -> str:
+def _clean_secret(raw: str, extract_token: bool = False) -> str:
     """Приводит значение секрета к виду, который понимает Telegram.
 
     В GitHub Secret при вставке часто попадают пробелы, перевод строки,
@@ -56,6 +57,13 @@ def _clean_secret(raw: str) -> str:
     val = val.strip("\"'\u2018\u2019\u201c\u201d")
     if val[:3].lower() == "bot" and val[3:4].isdigit():
         val = val[3:]
+    if extract_token:
+        # В секрете может лежать не сам токен, а строка-обёртка (например
+        # "Secret not available: 123456:AAH-..."). Достаём из неё последний
+        # кусок, похожий на настоящий токен Telegram.
+        found = TOKEN_IN_TEXT.findall(val)
+        if found:
+            val = found[-1]
     return val
 
 
@@ -1144,7 +1152,7 @@ def main() -> int:
     # Токен/CHAT_ID могут прийти с мусором (пробел, перевод строки, имя
     # переменной) — из GitHub Secret, например. Любой такой символ ломает URL
     # Telegram, поэтому чистим значение целиком (см. _clean_secret).
-    token = _clean_secret(os.getenv("BOT_TOKEN", ""))
+    token = _clean_secret(os.getenv("BOT_TOKEN", ""), extract_token=True)
     chat_id = _clean_secret(os.getenv("CHAT_ID", "")) or None
     allowed = {r.strip().lower() for r in os.getenv("ALLOWED_RATINGS", "s,g,q,e").split(",") if r.strip()}
     allow_explicit = os.getenv("ALLOW_EXPLICIT", "1") not in ("0", "false", "no")
