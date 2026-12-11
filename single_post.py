@@ -34,7 +34,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
-SCRIPT_VERSION = "2026-12-11-r14"  # маркер: видно в логе, что загружена свежая версия
+SCRIPT_VERSION = "2026-12-11-r15"  # маркер: видно в логе, что загружена свежая версия
 TOKEN_RE = re.compile(r"^[0-9]+:[A-Za-z0-9_-]{20,}$")
 INVISIBLE = re.compile(r"[\s\u00a0\u200b-\u200f\u2060\ufeff]+")
 
@@ -51,6 +51,11 @@ def _clean_secret(raw: str) -> str:
     val = INVISIBLE.sub("", raw or "")
     if "=" in val:
         val = val.rsplit("=", 1)[-1]
+    # Частая ошибка вставки: токен в кавычках или с префиксом "bot"
+    # (как в URL). Ни то ни другое в самом токене не встречается.
+    val = val.strip("\"'\u2018\u2019\u201c\u201d")
+    if val[:3].lower() == "bot" and val[3:4].isdigit():
+        val = val[3:]
     return val
 
 
@@ -111,6 +116,7 @@ POST_ID_RE = re.compile(r"danbooru[.]donmai[.]us/posts/(\d+)")
 
 # --- журнал публикаций: сам канал как источник правды -------------------------
 PREVIEW_PAGES = 3          # страниц истории канала (по 20 сообщений) = 60 последних постов
+JOURNAL_OK = True          # доступен ли журнал канала (без него дедуп слепнет)
 DAILY_MARK = "d=1"         # метка дневного поста в ссылке «Источник» (читателю не видна)
 MD5_LIMIT = 10             # сколько последних постов сверяем по md5 файла
 MOSCOW = timezone(timedelta(hours=3))
@@ -729,10 +735,13 @@ def channel_history(token: str, chat_id, pages: int = PREVIEW_PAGES) -> list[dic
     Не зависит ни от файлов, ни от памяти песочницы: история живёт в самом канале,
     поэтому повторы исключаются даже после перезапуска/переезда рантайма.
     """
+    global JOURNAL_OK
     username = chat_username(token, chat_id)
     if not username:
         print("channel username unknown — journal unavailable", file=sys.stderr)
+        JOURNAL_OK = False
         return []
+    JOURNAL_OK = True
     out: list[dict] = []
     before = None
     for _ in range(max(1, pages)):
@@ -946,6 +955,11 @@ def post_art(token: str, chat_id, allowed: set[str], allow_explicit: bool,
     global _EXCLUDE_IDS
     history = channel_history(token, chat_id)
     state = history_state(history)
+    if not JOURNAL_OK:
+        # Журнал недоступен (например, битый токен не даёт резолвить канал).
+        # Публиковать нельзя: дедуп ослепнет и бот начнёт повторять картинки.
+        return ("error: journal unavailable — posting refused to avoid duplicates; "
+                "check the BOT_TOKEN secret")
     exclude = set(state["keys"]) | published_ids(token)
     print(f"journal: {len(state['keys'])} published ids, "
           f"{len(state['art_ids'])} art posts in channel", file=sys.stderr)
